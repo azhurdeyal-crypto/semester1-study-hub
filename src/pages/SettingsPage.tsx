@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
-import { exportJSON, parseImport, replaceStore, resetAll, updateSettings, useStore } from '../lib/store';
+import { Link } from 'react-router-dom';
+import { ImportChoice } from '../components/ImportChoice';
+import { exportJSON, parseImport, resetAll, updateSettings, useStore } from '../lib/store';
 import { todayISO, isValidISO } from '../lib/dates';
 import { MODULE_CODES, MODULE_META, type Store } from '../lib/types';
 import { PageTitle } from '../components/ui';
@@ -130,7 +132,10 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section title="Back up and move your progress">
+      <Section title="Back up your progress to a file">
+        <p className="mb-3 rounded-lg p-3 text-sm" style={{ background: 'var(--surface-2)' }}>
+          Moving between your phone and laptop? The quick way is <Link to="/sync" className="font-semibold underline">Sync devices</Link>. Use the file below for backups.
+        </p>
         <p className="muted mb-3 text-sm">
           Everything is stored on this device only. Export a file to back it up or to move between your laptop and phone, then import it on the other device.
         </p>
@@ -140,25 +145,16 @@ export default function SettingsPage() {
           <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" aria-label="Choose a progress file to import" onChange={(e) => void onFile(e.target.files?.[0])} />
         </div>
         {pending && (
-          <div className="mt-3 rounded-xl border border-amber-500 p-3" role="alertdialog" aria-label="Confirm import">
-            <p className="font-medium">Replace all progress on this device with “{pending.name}”?</p>
-            <p className="muted text-sm">
-              It contains {Object.keys(pending.store.lessons).length} lessons, {Object.keys(pending.store.exercises).length} exercise marks and {pending.store.flashcards.custom.length} custom cards. Your current progress will be overwritten.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  replaceStore(pending.store);
-                  setPending(null);
-                  setMessage({ ok: true, text: 'Progress imported.' });
-                }}
-              >
-                Yes, replace it
-              </button>
-              <button type="button" className="btn" onClick={() => setPending(null)}>Cancel</button>
-            </div>
+          <div className="mt-3">
+            <ImportChoice
+              incoming={pending.store}
+              source={`the file “${pending.name}”`}
+              onDone={(m) => {
+                setPending(null);
+                setMessage({ ok: true, text: m });
+              }}
+              onCancel={() => setPending(null)}
+            />
           </div>
         )}
         {message && (

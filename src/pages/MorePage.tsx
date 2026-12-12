@@ -12,6 +12,7 @@ export default function MorePage() {
     ['/flashcards', 'Flashcards', 'Spaced repetition review'],
     ['/mistakes', `Mistakes${m ? ` (${m})` : ''}`, 'Exercises to redo'],
     ['/project', 'Java project checklist', 'Self-marking lists for the project'],
+    ['/sync', 'Sync devices', 'Move your progress between phone and laptop'],
     ['/settings', 'Settings', 'Theme, dates, targets, export and import'],
   ];
   return (

@@ -22,6 +22,7 @@ const PracticePage = lazy(() => import('./pages/PracticePage'));
 const SearchPage = lazy(() => import('./pages/SearchPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const MorePage = lazy(() => import('./pages/MorePage'));
+const SyncPage = lazy(() => import('./pages/SyncPage'));
 const SubnetCalcPage = lazy(() => import('./pages/tools/SubnetCalc'));
 const SubnetDrillsPage = lazy(() => import('./pages/tools/SubnetDrills'));
 const BaseConverterPage = lazy(() => import('./pages/tools/BaseConverter'));
@@ -102,6 +103,7 @@ function Sidebar() {
         <SidebarLink to="/flashcards">Flashcards</SidebarLink>
         <SidebarLink to="/mistakes" badge={mistakes}>Mistakes</SidebarLink>
         <SidebarLink to="/search">Search</SidebarLink>
+        <SidebarLink to="/sync">Sync devices</SidebarLink>
         <SidebarLink to="/settings">Settings</SidebarLink>
       </nav>
       <h2 className="muted mb-1 mt-5 px-3 text-xs font-semibold uppercase tracking-wider">Modules</h2>
@@ -297,6 +299,7 @@ export function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/more" element={<MorePage />} />
+            <Route path="/sync" element={<SyncPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

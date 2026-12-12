@@ -176,6 +176,14 @@ export default function Dashboard() {
         </div>
       </section>
 
+      <Link to="/sync" className="card mb-6 flex items-center justify-between gap-3 p-4 hover:shadow-md">
+        <span>
+          <span className="block font-semibold">Using your phone and laptop?</span>
+          <span className="muted block text-sm">Your progress is saved separately on each. Sync them in one minute.</span>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
+
       <p className="muted text-sm">
         {allLessons.length} lessons · {course.start.schedule.length} planned weeks · <Link to="/start" className="underline">How to work</Link>
       </p>
