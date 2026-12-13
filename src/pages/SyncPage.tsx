@@ -178,7 +178,9 @@ export default function SyncPage() {
           Your progress is saved inside each device’s browser. Nothing is stored online, so the laptop and the phone don’t know about each other until you do this. It is safe to do as often as you like: combining never deletes anything.
         </p>
         <p className="muted mt-2">
-          <strong>iPhone tip:</strong> if you use the Home Screen icon, tapping a link opens Safari instead. If that happens, copy the link, open the Home Screen icon, go to Sync devices and paste it into box B.
+          <strong>Handwriting is not included</strong> in the link (it is too big). Move it with <strong>Settings → Export progress</strong> and keep “Include my handwriting” ticked.</p>
+        <p className="muted mt-2">
+          <strong>iPhone and iPad tip:</strong> if you use the Home Screen icon, tapping a link opens Safari instead. If that happens, copy the link, open the Home Screen icon, go to Sync devices and paste it into box B.
         </p>
       </div>
       <Send />

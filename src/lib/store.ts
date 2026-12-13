@@ -82,6 +82,7 @@ export function migrate(input: unknown): Store {
       custom: isObject(d.flashcards) && Array.isArray((d.flashcards as Store['flashcards']).custom) ? (d.flashcards as Store['flashcards']).custom : [],
     },
   };
+  delete (s as unknown as Record<string, unknown>).ink; // handwriting lives in IndexedDB, not here
   if (isObject(d.mocks)) {
     for (const c of MODULE_CODES) {
       const m = (d.mocks as Record<string, unknown>)[c];

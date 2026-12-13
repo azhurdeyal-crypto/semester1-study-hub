@@ -1,8 +1,11 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import type { ExerciseItem, TaskItem } from '../lib/types';
+import type { QuestionAnswer } from '../lib/answers';
+import { useInkKeys } from '../lib/ink';
+import { WorkPad } from './WorkPad';
 import { markExercise, setChecklist, useStore } from '../lib/store';
 
 const remarkPlugins = [remarkGfm];
@@ -12,6 +15,7 @@ interface MdContext {
   exercises?: Map<number, ExerciseItem>;
   tasks?: Map<number, TaskItem>;
   highlightExercise?: string | null;
+  answerFor?: (n: number) => QuestionAnswer;
 }
 const Ctx = createContext<MdContext>({});
 const TaskCtx = createContext<TaskItem | null>(null);
@@ -133,46 +137,113 @@ function PreBlock({ node }: { node?: Element }) {
   );
 }
 
+// Which exercises are expanded, and which answers are showing, lasts for the session only.
+const openExercises = new Map<string, boolean>();
+const shownAnswers = new Map<string, boolean>();
+
+function MarkButtons({ id, n, big }: { id: string; n: number; big?: boolean }) {
+  const store = useStore();
+  const result = store.exercises[id]?.result;
+  const set = (r: 'right' | 'wrong') => markExercise(id, result === r ? null : r);
+  const size = big ? '!min-h-12 px-5' : 'btn-sm';
+  return (
+    <div className="flex shrink-0 gap-1" role="group" aria-label={`Mark exercise ${n}`}>
+      <button
+        type="button"
+        className={`btn ${size} ${result === 'right' ? 'btn-primary' : ''}`}
+        style={result === 'right' ? { background: '#15803d', borderColor: '#15803d' } : undefined}
+        aria-pressed={result === 'right'}
+        title="I got it right"
+        onClick={() => set('right')}
+      >
+        ✓ <span className={big ? '' : 'hidden sm:inline'}>Got it</span>
+      </button>
+      <button type="button" className={`btn ${size} ${result === 'wrong' ? 'btn-danger' : ''}`} aria-pressed={result === 'wrong'} title="I got it wrong" onClick={() => set('wrong')}>
+        ✗ <span className={big ? '' : 'hidden sm:inline'}>Got it wrong</span>
+      </button>
+    </div>
+  );
+}
+
+function AnswerPanel({ item }: { item: ExerciseItem }) {
+  const { answerFor } = useContext(Ctx);
+  const [shown, setShown] = useState(shownAnswers.get(item.id) ?? false);
+  const panelId = useId();
+  const answer = useMemo(() => (shown ? answerFor?.(item.n) : undefined), [shown, answerFor, item.n]);
+  const toggle = () => {
+    shownAnswers.set(item.id, !shown);
+    setShown(!shown);
+  };
+  return (
+    <div className="answer-block mt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="answer-label">Answer to question {item.n}</span>
+        <button type="button" className="btn !min-h-11" aria-expanded={shown} aria-controls={panelId} onClick={toggle}>
+          {shown ? 'Hide answer' : 'Show answer'}
+        </button>
+      </div>
+      <div id={panelId}>
+        {shown && !answerFor && <p className="muted mt-2 text-sm">No answer is available for this question.</p>}
+        {shown && answer && (
+          <div className="mt-2">
+            {answer.note && <p className="mb-2 rounded-lg p-2 text-sm" style={{ background: 'var(--surface-2)' }}>{answer.note}</p>}
+            {answer.markdown && <Markdown source={answer.markdown} wide />}
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+              <span className="text-sm font-medium">How did you do?</span>
+              <MarkButtons id={item.id} n={item.n} big />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ExerciseLi({ item, children }: { item: ExerciseItem; children: ReactNode }) {
   const store = useStore();
   const { highlightExercise } = useContext(Ctx);
   const result = store.exercises[item.id]?.result;
-  const set = (r: 'right' | 'wrong') => markExercise(item.id, result === r ? null : r);
+  const [open, setOpen] = useState(openExercises.get(item.id) ?? false);
+  const inkKeys = useInkKeys();
+  const hasInk = inkKeys.has(`ex:${item.id}`);
+  const panelId = useId();
   const highlight = highlightExercise === item.id;
   useEffect(() => {
     if (!highlight) return;
+    openExercises.set(item.id, true);
+    setOpen(true);
     document.querySelector(`[data-exid="${CSS.escape(item.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [highlight, item.id]);
+  const toggle = () => {
+    openExercises.set(item.id, !open);
+    setOpen(!open);
+  };
   return (
     <li
       className={`exercise-item ${result === 'right' ? 'is-right' : result === 'wrong' ? 'is-wrong' : ''} ${highlight ? 'highlight' : ''}`}
       data-exid={item.id}
       value={item.n}
     >
-      <span className="exercise-num" aria-hidden="true">
-        {item.n}.
-      </span>
-      <div className="min-w-0 flex-1">{children}</div>
-      <div className="exercise-actions flex shrink-0 gap-1" role="group" aria-label={`Mark exercise ${item.n}`}>
-        <button
-          type="button"
-          className={`btn btn-sm ${result === 'right' ? 'btn-primary' : ''}`}
-          style={result === 'right' ? { background: '#15803d', borderColor: '#15803d' } : undefined}
-          aria-pressed={result === 'right'}
-          title="I got it right"
-          onClick={() => set('right')}
-        >
-          ✓ <span className="hidden sm:inline">Got it</span>
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${result === 'wrong' ? 'btn-danger' : ''}`}
-          aria-pressed={result === 'wrong'}
-          title="I got it wrong"
-          onClick={() => set('wrong')}
-        >
-          ✗ <span className="hidden sm:inline">Got it wrong</span>
-        </button>
+      <div className="exercise-head">
+        <span className="exercise-num" aria-hidden="true">
+          {item.n}.
+        </span>
+        <div className="min-w-0 flex-1">{children}</div>
+        <div className="exercise-actions flex shrink-0 flex-wrap gap-1">
+          <button type="button" className={`btn btn-sm ${open ? 'btn-primary' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={toggle} title="Open the working area and this question's answer">
+            ✏️ <span>{open ? 'Close' : hasInk ? 'My working' : 'Work it out'}</span>
+            {hasInk && !open && <span className="sr-only"> (you have written working)</span>}
+          </button>
+          <MarkButtons id={item.id} n={item.n} />
+        </div>
+      </div>
+      <div id={panelId} className="exercise-panel no-print">
+        {open && (
+          <>
+            <WorkPad inkKey={`ex:${item.id}`} label={`question ${item.n}`} />
+            <AnswerPanel item={item} />
+          </>
+        )}
       </div>
     </li>
   );
@@ -254,18 +325,20 @@ export interface MarkdownProps {
   exercises?: ExerciseItem[];
   tasks?: TaskItem[];
   highlightExercise?: string | null;
+  answerFor?: (n: number) => QuestionAnswer;
   wide?: boolean;
   className?: string;
 }
 
-function MarkdownImpl({ source, exercises, tasks, highlightExercise, wide, className }: MarkdownProps) {
+function MarkdownImpl({ source, exercises, tasks, highlightExercise, answerFor, wide, className }: MarkdownProps) {
   const ctx = useMemo<MdContext>(
     () => ({
       exercises: exercises ? new Map(exercises.map((e) => [e.line, e])) : undefined,
       tasks: tasks && tasks.length ? new Map(tasks.map((t) => [t.line, t])) : undefined,
       highlightExercise,
+      answerFor,
     }),
-    [exercises, tasks, highlightExercise],
+    [exercises, tasks, highlightExercise, answerFor],
   );
   return (
     <div className={`md ${wide ? 'md-wide' : ''} ${className ?? ''}`}>

@@ -85,6 +85,13 @@ Export now and then as a backup: clearing your browser's site data also clears y
 - **Search** (press `/` or `Ctrl+K`): across every section; answers and memos are never shown in snippets.
 - **Mistakes**: every exercise marked ✗, to reread each Sunday.
 
+## iPad and Apple Pencil
+
+- **Install it:** open the site in Safari, tap Share, then **Add to Home Screen**. Use that Home Screen icon as your main app. (On iPad, the icon and Safari keep separate saved data, so pick one and stay with it.)
+- **Work it out:** in any lesson, every exercise has **✏️ Work it out**. It opens a lined, grid or plain page to write on with Apple Pencil, and **Show answer** for that question only. Pencil draws, your finger scrolls the page, pressure changes the line width, and there is an eraser, undo, redo, four colours and a page that grows as you write. Mock-exam questions have the same pad, and the subnetting and base drills have a scratch pad.
+- **Where it is kept:** handwriting is saved on the device (in IndexedDB, not the 5 MB progress store). It is included in **Settings → Export progress** when "Include my handwriting" is ticked, but not in sync links.
+- **Back up weekly:** Safari can clear a site's data if it is unused for a long time. The dashboard reminds you when your last backup is a week old.
+
 ## Project layout
 
 ```
@@ -93,6 +100,8 @@ src/lib/parser.ts   Markdown -> lessons, sections, answers, exercises, mocks, sc
 src/lib/cards.ts    automatic flashcard generation
 src/lib/tools/      subnet, bases, logic, hash and ports logic (pure, unit-tested)
 src/lib/store.ts    the versioned localStorage store ("s1hub.v1")
+src/lib/ink.ts      handwriting storage and stroke maths (IndexedDB)
+src/lib/answers.ts  finds the answer to one exercise inside an answer block
 src/pages/          one file per page, tools in src/pages/tools/
 src/test/           Vitest tests
 ```

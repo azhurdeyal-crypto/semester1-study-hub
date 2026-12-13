@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ImportChoice } from '../components/ImportChoice';
-import { exportJSON, parseImport, resetAll, updateSettings, useStore } from '../lib/store';
+import { resetAll, updateSettings, useStore } from '../lib/store';
+import { buildBackup, parseBackup, type ParsedBackup } from '../lib/backup';
+import { clearAllInk, useInkKeys } from '../lib/ink';
 import { todayISO, isValidISO } from '../lib/dates';
-import { MODULE_CODES, MODULE_META, type Store } from '../lib/types';
+import { MODULE_CODES, MODULE_META } from '../lib/types';
 import { PageTitle } from '../components/ui';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -19,26 +21,29 @@ export default function SettingsPage() {
   const store = useStore();
   const { settings } = store;
   const fileRef = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<{ store: Store; name: string } | null>(null);
+  const [pending, setPending] = useState<(ParsedBackup & { name: string }) | null>(null);
+  const inkKeys = useInkKeys();
+  const [withInk, setWithInk] = useState(true);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetStep, setResetStep] = useState<0 | 1>(0);
 
-  const download = () => {
-    const blob = new Blob([exportJSON()], { type: 'application/json' });
+  const download = async () => {
+    const blob = new Blob([await buildBackup(withInk)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `s1hub-progress-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setMessage({ ok: true, text: 'Progress exported. Keep the file somewhere safe.' });
+    updateSettings({ lastBackupAt: new Date().toISOString() });
+    setMessage({ ok: true, text: 'Backup saved to your Downloads (or Files). Keep it somewhere safe, such as iCloud Drive or OneDrive.' });
   };
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     try {
       const text = await file.text();
-      setPending({ store: parseImport(text), name: file.name });
+      setPending({ ...parseBackup(text), name: file.name });
       setMessage(null);
     } catch (e) {
       setPending(null);
@@ -139,8 +144,12 @@ export default function SettingsPage() {
         <p className="muted mb-3 text-sm">
           Everything is stored on this device only. Export a file to back it up or to move between your laptop and phone, then import it on the other device.
         </p>
+        <label className="mb-3 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1 h-5 w-5 accent-indigo-600" checked={withInk} onChange={(e) => setWithInk(e.target.checked)} />
+          <span>Include my handwriting <span className="muted">({inkKeys.size} {inkKeys.size === 1 ? 'page' : 'pages'} of working; makes the file bigger)</span></span>
+        </label>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-primary" onClick={download}>Export progress</button>
+          <button type="button" className="btn btn-primary" onClick={() => void download()}>Export progress</button>
           <button type="button" className="btn" onClick={() => fileRef.current?.click()}>Import progress…</button>
           <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" aria-label="Choose a progress file to import" onChange={(e) => void onFile(e.target.files?.[0])} />
         </div>
@@ -148,6 +157,7 @@ export default function SettingsPage() {
           <div className="mt-3">
             <ImportChoice
               incoming={pending.store}
+              ink={pending.ink}
               source={`the file “${pending.name}”`}
               onDone={(m) => {
                 setPending(null);
@@ -175,6 +185,7 @@ export default function SettingsPage() {
                 className="btn btn-danger"
                 onClick={() => {
                   resetAll();
+                  void clearAllInk();
                   setResetStep(0);
                   setMessage({ ok: true, text: 'Everything has been reset.' });
                 }}

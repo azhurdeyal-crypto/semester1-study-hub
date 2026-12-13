@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { Chunk, Section } from '../lib/types';
 import { Markdown } from './Markdown';
+import { answerForQuestion, type QuestionAnswer } from '../lib/answers';
 
 // Revealed state lasts for the browser session only (not persisted).
 const revealed = new Map<string, boolean>();
@@ -35,12 +36,12 @@ export function AnswerBlock({ id, label, source }: { id: string; label: string; 
   );
 }
 
-export function ChunkView({ chunk, highlightExercise }: { chunk: Chunk; highlightExercise?: string | null }) {
+export function ChunkView({ chunk, highlightExercise, answerFor }: { chunk: Chunk; highlightExercise?: string | null; answerFor?: (n: number) => QuestionAnswer }) {
   switch (chunk.kind) {
     case 'md':
       return <Markdown source={chunk.source} tasks={chunk.tasks} />;
     case 'exercises':
-      return <Markdown source={chunk.source} exercises={chunk.items} highlightExercise={highlightExercise} />;
+      return <Markdown source={chunk.source} exercises={chunk.items} highlightExercise={highlightExercise} answerFor={answerFor} />;
     case 'answers':
       return <AnswerBlock id={chunk.id} label={chunk.label} source={chunk.source} />;
     case 'schedule':
@@ -57,6 +58,12 @@ export function SectionView({
   highlightExercise?: string | null;
   flash?: boolean;
 }) {
+  // The answer block of this section, split so each exercise can show its own answer.
+  const answerFor = useMemo(() => {
+    const block = section.chunks.find((c) => c.kind === 'answers');
+    if (!block || block.kind !== 'answers') return undefined;
+    return (n: number) => answerForQuestion(block.label, block.source, n);
+  }, [section]);
   return (
     <section id={section.slug || undefined} className={`lazy-section scroll-mt-20 ${flash ? 'section-flash' : ''}`} aria-labelledby={section.slug ? `${section.slug}-h` : undefined}>
       {section.title && (
@@ -65,7 +72,7 @@ export function SectionView({
         </div>
       )}
       {section.chunks.map((c, i) => (
-        <ChunkView key={i} chunk={c} highlightExercise={highlightExercise} />
+        <ChunkView key={i} chunk={c} highlightExercise={highlightExercise} answerFor={answerFor} />
       ))}
     </section>
   );

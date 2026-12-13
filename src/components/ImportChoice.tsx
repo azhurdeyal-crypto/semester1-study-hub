@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getStore, replaceStore, useStore } from '../lib/store';
+import { importInk } from '../lib/ink';
 import { mergeStores, summarise, type Summary } from '../lib/sync';
 import type { Store } from '../lib/types';
 
@@ -29,7 +30,7 @@ function Column({ title, s }: { title: string; s: Summary }) {
 }
 
 /** Shows what is on this device and what is coming in, and lets the user combine or replace. */
-export function ImportChoice({ incoming, source, onDone, onCancel }: { incoming: Store; source: string; onDone: (message: string) => void; onCancel: () => void }) {
+export function ImportChoice({ incoming, ink, source, onDone, onCancel }: { incoming: Store; ink?: Record<string, unknown>; source: string; onDone: (message: string) => void; onCancel: () => void }) {
   const store = useStore();
   const [confirmReplace, setConfirmReplace] = useState(false);
   return (
@@ -46,7 +47,7 @@ export function ImportChoice({ incoming, source, onDone, onCancel }: { incoming:
             className="btn btn-primary !min-h-12 w-full sm:w-auto"
             onClick={() => {
               replaceStore(mergeStores(getStore(), incoming));
-              onDone('Done. Both sets of progress are now combined on this device.');
+              void (ink ? importInk(ink, 'combine') : Promise.resolve(0)).then((n) => onDone(`Done. Both sets of progress are now combined on this device${n ? ` (${n} handwriting pages added)` : ''}.`));
             }}
           >
             ✓ Combine both (recommended)
@@ -67,7 +68,7 @@ export function ImportChoice({ incoming, source, onDone, onCancel }: { incoming:
                   className="btn btn-danger btn-sm"
                   onClick={() => {
                     replaceStore(incoming);
-                    onDone('Done. This device now matches the incoming progress.');
+                    void (ink ? importInk(ink, 'replace') : Promise.resolve(0)).then(() => onDone('Done. This device now matches the incoming progress.'));
                   }}
                 >
                   Yes, replace it

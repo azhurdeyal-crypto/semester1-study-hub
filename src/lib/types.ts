@@ -179,6 +179,8 @@ export interface Settings {
   tripEnd?: string;
   weeklyTargetsHours: Record<ModuleCode, number>;
   mockWeekOverride?: Partial<Record<ModuleCode, number>>;
+  /** When the last backup file was made (ISO time). */
+  lastBackupAt?: string;
 }
 
 export interface Store {

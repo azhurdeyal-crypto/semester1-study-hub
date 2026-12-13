@@ -571,3 +571,149 @@ mark.hit {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Handwriting pad ---------- */
+.work-pad {
+  margin-top: 0.6rem;
+}
+.work-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+.work-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border-strong);
+  margin: 0 0.15rem;
+}
+.work-swatch {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1.5px var(--border-strong);
+  cursor: pointer;
+}
+.work-swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px var(--focus);
+}
+.work-size {
+  width: 2.5rem;
+  height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  cursor: pointer;
+}
+.work-size span {
+  display: block;
+  border-radius: 999px;
+  background: var(--fg);
+}
+.work-size[aria-pressed='true'] {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.work-wrap {
+  position: relative;
+  border: 2px solid var(--border-strong);
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: #fffdf7;
+  line-height: 0;
+}
+.work-canvas {
+  display: block;
+  /* Lets Apple Pencil draw without the page scrolling; a finger scrolls the page by script. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: crosshair;
+}
+.work-hint,
+.work-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #94a3b8;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+/* Exercise card: question on top, working area and answer expand underneath */
+.exercise-item {
+  display: block;
+}
+.exercise-head {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+@media (max-width: 640px) {
+  .exercise-head {
+    flex-wrap: wrap;
+  }
+  .exercise-head .exercise-actions {
+    width: 100%;
+    padding-left: 2.2rem;
+  }
+}
+.exercise-panel:empty {
+  display: none;
+}
+.exercise-panel {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--border-strong);
+}
+
+/* ---------- Touch devices (iPad, phones) ---------- */
+@media (pointer: coarse) {
+  .btn {
+    min-height: 2.9rem;
+  }
+  .btn-sm {
+    min-height: 2.75rem;
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+  .input {
+    min-height: 2.9rem;
+  }
+  select.input {
+    padding-right: 1.6rem;
+  }
+  input[type='checkbox'] {
+    min-width: 1.35rem;
+    min-height: 1.35rem;
+  }
+  .md li {
+    margin: 0.35em 0;
+  }
+}
+/* iOS zooms the page when a field's text is smaller than 16px; keep fields at 16px or more. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  textarea,
+  select,
+  .input {
+    font-size: max(16px, 1rem);
+  }
+}
+/* Stop iOS from selecting text when pressing and holding buttons or the drawing area. */
+button,
+.btn {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}

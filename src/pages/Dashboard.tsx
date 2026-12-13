@@ -5,6 +5,7 @@ import { diffDays, formatDate, formatLong, SEMESTER_START_APPROX, todayISO, week
 import { deckStats, formatHours, lessonStatus, minutesInWeek, mistakeCount, moduleProgress, percent } from '../lib/progress';
 import { cellItems, currentWeek, scheduleRow } from '../lib/schedule';
 import { useStore } from '../lib/store';
+import { useInkKeys } from '../lib/ink';
 import { MODULE_META } from '../lib/types';
 import { ModuleBadge, PageTitle, ProgressBar, ProgressRing, StatusPill } from '../components/ui';
 
@@ -26,6 +27,7 @@ function Countdown({ label, date, note }: { label: string; date: string; note?: 
 
 export default function Dashboard() {
   const store = useStore();
+  const inkKeys = useInkKeys();
   const today = todayISO();
   const { settings } = store;
   const cw = currentWeek(settings, today);
@@ -175,6 +177,22 @@ export default function Dashboard() {
           </Link>
         </div>
       </section>
+
+      {(() => {
+        const has = Object.keys(store.lessons).length + Object.keys(store.exercises).length + inkKeys.size > 0;
+        const last = store.settings.lastBackupAt;
+        const stale = !last || diffDays(last.slice(0, 10), today) >= 7;
+        if (!has || !stale) return null;
+        return (
+          <Link to="/settings" className="card mb-4 flex items-center justify-between gap-3 border-l-4 border-amber-500 p-4 hover:shadow-md">
+            <span>
+              <span className="block font-semibold">Back up your work</span>
+              <span className="muted block text-sm">{last ? 'It has been a week or more since your last backup.' : 'You have not made a backup yet.'} Your progress and handwriting live only on this device.</span>
+            </span>
+            <span aria-hidden="true">→</span>
+          </Link>
+        );
+      })()}
 
       <Link to="/sync" className="card mb-6 flex items-center justify-between gap-3 p-4 hover:shadow-md">
         <span>

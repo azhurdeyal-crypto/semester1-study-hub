@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { checkBaseAnswer, decodeTwos, divisionSteps, encodeTwos, makeBaseDrill, placeValues, toBase, type BaseDrill } from '../../lib/tools/bases';
 import { logDrill } from '../../lib/store';
+import { PadToggle } from '../../components/PadToggle';
 import { Result, ScoreBoard, ToolPage } from './shared';
 
 function working(d: BaseDrill): string[] {
@@ -23,12 +24,14 @@ export default function BaseDrills() {
   const [drill, setDrill] = useState<BaseDrill>(() => makeBaseDrill(Math.random));
   const [input, setInput] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [round, setRound] = useState(0);
   const ok = checkBaseAnswer(drill, input);
 
   const next = () => {
     setDrill(makeBaseDrill(Math.random));
     setInput('');
     setSubmitted(false);
+    setRound((r) => r + 1);
   };
 
   return (
@@ -57,6 +60,8 @@ export default function BaseDrills() {
           )}
         </div>
       </form>
+      <PadToggle key={round} id="scratch-base" label="base drill" openLabel="Scratch pad" />
+
       {submitted && (
         <div className="mt-4 space-y-3">
           <Result ok={ok}>{ok ? '✓ Correct!' : <>✗ Not quite. The answer is <span className="mono font-bold">{drill.answer}</span>.</>}</Result>

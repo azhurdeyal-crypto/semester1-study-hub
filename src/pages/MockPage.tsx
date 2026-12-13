@@ -9,6 +9,8 @@ import { mockWeek } from '../lib/schedule';
 import { MODULE_META, type MockExam, type MockAttempt } from '../lib/types';
 import { Crumbs, ModuleBadge, PageTitle, WeekBadge } from '../components/ui';
 import { Markdown } from '../components/Markdown';
+import { PadToggle } from '../components/PadToggle';
+import { deleteInkWithPrefix } from '../lib/ink';
 
 const PASS = 50;
 const TARGET = 70;
@@ -101,7 +103,7 @@ function History({ attempts, outOf }: { attempts: MockAttempt[]; outOf: number }
   );
 }
 
-function Questions({ mock, practice, revealed, setRevealed }: { mock: MockExam; practice: boolean; revealed: Record<number, boolean>; setRevealed: (n: number, v: boolean) => void }) {
+function Questions({ code, mock, practice, revealed, setRevealed }: { code: string; mock: MockExam; practice: boolean; revealed: Record<number, boolean>; setRevealed: (n: number, v: boolean) => void }) {
   return (
     <div className="space-y-8">
       {mock.questions.map((q) => {
@@ -113,6 +115,7 @@ function Questions({ mock, practice, revealed, setRevealed }: { mock: MockExam; 
               <h2 className="!mt-0 text-xl">{q.heading}</h2>
             </div>
             <Markdown source={q.source} />
+            <PadToggle id={`mock:${code}:q${q.n}`} inkKey={`mock:${code}:q${q.n}`} label={`question ${q.n}`} openLabel="Write your working" />
             {practice && memo && (
               <div className="answer-block">
                 <div className="flex items-center justify-between gap-2">
@@ -223,6 +226,7 @@ export default function MockPage() {
     setWarning(false);
     setSaved(false);
     setMarks({});
+    void deleteInkWithPrefix(`mock:${code}:`); // a fresh attempt starts with blank working
     saveRun(code, r);
     setRun(r);
   };
@@ -327,7 +331,7 @@ export default function MockPage() {
               <Markdown source={mock.introSource} />
             </details>
           )}
-          <Questions mock={mock} practice={phase === 'practice'} revealed={revealed} setRevealed={(n, v) => setRevealedState((r) => ({ ...r, [n]: v }))} />
+          <Questions code={mod.code} mock={mock} practice={phase === 'practice'} revealed={revealed} setRevealed={(n, v) => setRevealedState((r) => ({ ...r, [n]: v }))} />
         </>
       )}
 
@@ -406,7 +410,7 @@ export default function MockPage() {
           <details className="mt-6">
             <summary className="cursor-pointer font-semibold">Show the question paper again</summary>
             <div className="mt-3">
-              <Questions mock={mock} practice={false} revealed={revealed} setRevealed={() => undefined} />
+              <Questions code={mod.code} mock={mock} practice={false} revealed={revealed} setRevealed={() => undefined} />
             </div>
           </details>
         </div>

@@ -11,6 +11,7 @@ import {
   type SplitDrill,
   type WhichDrill,
 } from '../../lib/tools/subnet';
+import { PadToggle } from '../../components/PadToggle';
 import { Result, ScoreBoard, ToolPage } from './shared';
 
 type Kind = 'split' | 'which' | 'size';
@@ -86,6 +87,7 @@ export default function SubnetDrills() {
   const [drill, setDrill] = useState<Drill>(() => make('split'));
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [round, setRound] = useState(0);
 
   const fields = fieldsFor(drill);
   const results = fields.map((f) => f.check(answers[f.key] ?? ''));
@@ -96,6 +98,7 @@ export default function SubnetDrills() {
     setDrill(make(k));
     setAnswers({});
     setSubmitted(false);
+    setRound((r) => r + 1);
   };
 
   const submit = () => {
@@ -152,6 +155,8 @@ export default function SubnetDrills() {
           {!submitted && <button type="button" className="btn" onClick={() => next()}>Skip</button>}
         </div>
       </form>
+
+      <PadToggle key={round} id="scratch-subnet" label="subnetting drill" openLabel="Scratch pad" />
 
       {submitted && (
         <div className="mt-4 space-y-3">
