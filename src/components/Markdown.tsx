@@ -6,6 +6,7 @@ import type { ExerciseItem, TaskItem } from '../lib/types';
 import type { QuestionAnswer } from '../lib/answers';
 import { useInkKeys } from '../lib/ink';
 import { WorkPad } from './WorkPad';
+import { CheckIcon, ChevronIcon, CrossIcon, EyeIcon, EyeOffIcon, PencilIcon } from './icons';
 import { markExercise, setChecklist, useStore } from '../lib/store';
 
 const remarkPlugins = [remarkGfm];
@@ -145,21 +146,13 @@ function MarkButtons({ id, n, big }: { id: string; n: number; big?: boolean }) {
   const store = useStore();
   const result = store.exercises[id]?.result;
   const set = (r: 'right' | 'wrong') => markExercise(id, result === r ? null : r);
-  const size = big ? '!min-h-12 px-5' : 'btn-sm';
   return (
-    <div className="flex shrink-0 gap-1" role="group" aria-label={`Mark exercise ${n}`}>
-      <button
-        type="button"
-        className={`btn ${size} ${result === 'right' ? 'btn-primary' : ''}`}
-        style={result === 'right' ? { background: '#15803d', borderColor: '#15803d' } : undefined}
-        aria-pressed={result === 'right'}
-        title="I got it right"
-        onClick={() => set('right')}
-      >
-        ✓ <span className={big ? '' : 'hidden sm:inline'}>Got it</span>
+    <div className={`mark-seg ${big ? 'big' : ''}`} role="group" aria-label={`Mark exercise ${n}`}>
+      <button type="button" className="mark-btn right" aria-pressed={result === 'right'} title="I got it right" onClick={() => set('right')}>
+        <CheckIcon size={big ? 18 : 16} /> <span className={big ? '' : 'mark-text'}>Got it</span>
       </button>
-      <button type="button" className={`btn ${size} ${result === 'wrong' ? 'btn-danger' : ''}`} aria-pressed={result === 'wrong'} title="I got it wrong" onClick={() => set('wrong')}>
-        ✗ <span className={big ? '' : 'hidden sm:inline'}>Got it wrong</span>
+      <button type="button" className="mark-btn wrong" aria-pressed={result === 'wrong'} title="I got it wrong" onClick={() => set('wrong')}>
+        <CrossIcon size={big ? 18 : 16} /> <span className={big ? '' : 'mark-text'}>Got it wrong</span>
       </button>
     </div>
   );
@@ -175,27 +168,31 @@ function AnswerPanel({ item }: { item: ExerciseItem }) {
     setShown(!shown);
   };
   return (
-    <div className="answer-block mt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="answer-label">Answer to question {item.n}</span>
-        <button type="button" className="btn !min-h-11" aria-expanded={shown} aria-controls={panelId} onClick={toggle}>
+    <section className={`answer-card ${shown ? 'is-open' : ''}`} aria-label={`Answer to question ${item.n}`}>
+      <div className="answer-card-head">
+        <div>
+          <span className="eyebrow">Check your answer</span>
+          {!shown && <p className="answer-tip">Have a go first, then see how it compares.</p>}
+        </div>
+        <button type="button" className="reveal-btn" aria-expanded={shown} aria-controls={panelId} onClick={toggle}>
+          {shown ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
           {shown ? 'Hide answer' : 'Show answer'}
         </button>
       </div>
       <div id={panelId}>
         {shown && !answerFor && <p className="muted mt-2 text-sm">No answer is available for this question.</p>}
         {shown && answer && (
-          <div className="mt-2">
-            {answer.note && <p className="mb-2 rounded-lg p-2 text-sm" style={{ background: 'var(--surface-2)' }}>{answer.note}</p>}
+          <div className="answer-reveal">
+            {answer.note && <p className="answer-note">{answer.note}</p>}
             {answer.markdown && <Markdown source={answer.markdown} wide />}
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
-              <span className="text-sm font-medium">How did you do?</span>
+            <div className="answer-mark">
+              <span>How did you do?</span>
               <MarkButtons id={item.id} n={item.n} big />
             </div>
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -226,23 +223,25 @@ function ExerciseLi({ item, children }: { item: ExerciseItem; children: ReactNod
     >
       <div className="exercise-head">
         <span className="exercise-num" aria-hidden="true">
-          {item.n}.
+          {item.n}
         </span>
-        <div className="min-w-0 flex-1">{children}</div>
-        <div className="exercise-actions flex shrink-0 flex-wrap gap-1">
-          <button type="button" className={`btn btn-sm ${open ? 'btn-primary' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={toggle} title="Open the working area and this question's answer">
-            ✏️ <span>{open ? 'Close' : hasInk ? 'My working' : 'Work it out'}</span>
+        <div className="exercise-body">{children}</div>
+        <div className="exercise-actions">
+          <button type="button" className={`work-open ${open ? 'is-open' : ''} ${hasInk ? 'has-ink' : ''}`} aria-expanded={open} aria-controls={panelId} onClick={toggle} title="Open the working area and this question's answer">
+            <PencilIcon size={16} />
+            <span>{open ? 'Close' : hasInk ? 'My working' : 'Work it out'}</span>
             {hasInk && !open && <span className="sr-only"> (you have written working)</span>}
+            <ChevronIcon size={15} className="chev" />
           </button>
           <MarkButtons id={item.id} n={item.n} />
         </div>
       </div>
       <div id={panelId} className="exercise-panel no-print">
         {open && (
-          <>
+          <div className="exercise-panel-inner">
             <WorkPad inkKey={`ex:${item.id}`} label={`question ${item.n}`} />
             <AnswerPanel item={item} />
-          </>
+          </div>
         )}
       </div>
     </li>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   INK_COLORS,
   INK_MAX_HEIGHT,
@@ -15,11 +15,32 @@ import {
   putInk,
   simplify,
 } from '../lib/ink';
+import { PointSmoother, SMOOTH_LEVELS, type SmoothLevel, smoothWidths } from '../lib/smooth';
+import { CheckIcon, EraserIcon, MoreIcon, PaperIcon, PencilIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon } from './icons';
 
 const PAPER = '#fffdf7';
 const FINGER_KEY = 's1hub.pad.fingerDraws';
+const SMOOTH_KEY = 's1hub.pad.smoothing';
 const SIZES = { s: 3, m: 5, l: 9 } as const;
 type Size = keyof typeof SIZES;
+const PAPERS: Array<{ id: InkBackground; label: string }> = [
+  { id: 'lined', label: 'Lined' },
+  { id: 'grid', label: 'Grid' },
+  { id: 'dots', label: 'Dots' },
+  { id: 'plain', label: 'Plain' },
+];
+const SMOOTH_LABEL: Record<SmoothLevel, string> = { off: 'Off', light: 'Light', strong: 'Strong' };
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+function readSetting<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return allowed.includes(v as T) ? (v as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 /** Keeps receiving this pointer even if it leaves the canvas. Never lets a failure stop drawing. */
 function capture(c: HTMLCanvasElement, id: number): void {
@@ -30,25 +51,43 @@ function capture(c: HTMLCanvasElement, id: number): void {
   }
 }
 
-function pressureLevel(e: PointerEvent): number {
+/** Pen pressure on a 0 to 9 scale. Mouse and finger have no pressure, so they get a steady middle value. */
+function rawPressure(e: PointerEvent): number {
   if (e.pointerType !== 'pen') return 5;
-  return Math.max(1, Math.min(9, Math.round(e.pressure * 9)));
+  return Math.max(1, Math.min(9, e.pressure * 9));
 }
 
-/** Draws one stroke as smooth curves whose width follows pen pressure. */
+/** Width of the line at each point: follows pressure, flows smoothly, and eases in and out at the ends. */
+function strokeWidths(s: Stroke): number[] {
+  const n = s.p.length / 3;
+  const raw: number[] = [];
+  for (let i = 0; i < n; i++) raw.push(s.w * (0.5 + s.p[i * 3 + 2] / 9));
+  const out = smoothWidths(raw, 2);
+  if (n >= 8) {
+    const ease = [0.78, 0.88, 0.96];
+    for (let k = 0; k < ease.length; k++) {
+      out[k] *= ease[k];
+      out[n - 1 - k] *= ease[k];
+    }
+  }
+  return out;
+}
+
+/** Draws one stroke as a smooth curve through the middle of each pair of points. */
 function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke): void {
   const p = s.p;
   ctx.strokeStyle = INK_COLORS[s.c].hex;
   ctx.fillStyle = INK_COLORS[s.c].hex;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const width = (i: number) => s.w * (0.5 + p[i + 2] / 9);
+  const w = strokeWidths(s);
   if (p.length <= 3) {
     ctx.beginPath();
-    ctx.arc(p[0], p[1], width(0) / 2, 0, Math.PI * 2);
+    ctx.arc(p[0], p[1], w[0] / 2, 0, Math.PI * 2);
     ctx.fill();
     return;
   }
+  const last = p.length - 3;
   for (let i = 3; i < p.length; i += 3) {
     const prevX = p[i - 3];
     const prevY = p[i - 2];
@@ -56,10 +95,10 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke): void {
     const curY = p[i + 1];
     const startX = i === 3 ? prevX : (p[i - 6] + prevX) / 2;
     const startY = i === 3 ? prevY : (p[i - 5] + prevY) / 2;
-    const endX = i === p.length - 3 ? curX : (prevX + curX) / 2;
-    const endY = i === p.length - 3 ? curY : (prevY + curY) / 2;
+    const endX = i === last ? curX : (prevX + curX) / 2;
+    const endY = i === last ? curY : (prevY + curY) / 2;
     ctx.beginPath();
-    ctx.lineWidth = width(i - 3) * 0.5 + width(i) * 0.5;
+    ctx.lineWidth = (w[i / 3 - 1] + w[i / 3]) / 2;
     ctx.moveTo(startX, startY);
     ctx.quadraticCurveTo(prevX, prevY, endX, endY);
     ctx.stroke();
@@ -70,8 +109,19 @@ function drawBackground(ctx: CanvasRenderingContext2D, bg: InkBackground, h: num
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, INK_WIDTH, h);
   if (bg === 'plain') return;
-  ctx.strokeStyle = '#cfd8e6';
-  ctx.lineWidth = 1.2;
+  if (bg === 'dots') {
+    ctx.fillStyle = '#b6c2d4';
+    for (let y = 50; y < h; y += 50) {
+      for (let x = 50; x < INK_WIDTH; x += 50) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return;
+  }
+  ctx.strokeStyle = bg === 'lined' ? '#d3dcea' : '#dde4ef';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   const step = bg === 'lined' ? 64 : 50;
   for (let y = step; y < h; y += step) {
@@ -85,6 +135,15 @@ function drawBackground(ctx: CanvasRenderingContext2D, bg: InkBackground, h: num
     }
   }
   ctx.stroke();
+  if (bg === 'lined') {
+    // A faint margin line, like a school exercise book.
+    ctx.strokeStyle = 'rgba(244, 114, 130, 0.35)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(86, 0);
+    ctx.lineTo(86, h);
+    ctx.stroke();
+  }
 }
 
 interface Props {
@@ -98,35 +157,37 @@ interface Props {
 export function WorkPad({ inkKey, label, onInk }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const base = useRef<HTMLCanvasElement | null>(null); // finished strokes, so drawing only repaints the new one
   const doc = useRef<InkDoc>(emptyDoc());
   const undo = useRef<Stroke[][]>([]);
   const redo = useRef<Stroke[][]>([]);
   const live = useRef<Stroke | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
+  const paintFrame = useRef(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
 
   const [tool, setTool] = useState<'pen' | 'erase'>('pen');
   const [color, setColor] = useState<InkColor>('k');
   const [size, setSize] = useState<Size>('m');
   const [bg, setBg] = useState<InkBackground>('lined');
-  const [finger, setFinger] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(FINGER_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [finger, setFinger] = useState<boolean>(() => readSetting(FINGER_KEY, ['0', '1'], '0') === '1');
+  const [smoothing, setSmoothing] = useState<SmoothLevel>(() => readSetting(SMOOTH_KEY, SMOOTH_LEVELS, 'light'));
   const [counts, setCounts] = useState({ undo: 0, redo: 0, strokes: 0 });
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [loaded, setLoaded] = useState(!inkKey);
+  const [atMax, setAtMax] = useState(false);
 
   // Latest tool settings, read by the native event handlers without re-binding them.
-  const opts = useRef({ tool, color, size, finger });
-  opts.current = { tool, color, size, finger };
+  const opts = useRef({ tool, color, size, finger, smoothing });
+  opts.current = { tool, color, size, finger, smoothing };
 
   const sync = useCallback(() => {
     setCounts({ undo: undo.current.length, redo: redo.current.length, strokes: doc.current.s.length });
+    setAtMax(doc.current.h >= INK_MAX_HEIGHT);
     onInk?.(doc.current.s.length > 0);
   }, [onInk]);
 
@@ -149,17 +210,61 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     c.style.height = `${cssH}px`;
   }, []);
 
+  /** Shows the finished strokes plus the one being drawn. */
+  const paint = useCallback(() => {
+    const c = canvas.current;
+    const b = base.current;
+    const ctx = c?.getContext('2d');
+    if (!c || !b || !ctx || b.width !== c.width || b.height !== c.height) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(b, 0, 0);
+    if (live.current) {
+      const scale = c.width / INK_WIDTH;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      drawStroke(ctx, live.current);
+    }
+  }, []);
+
+  /** At most one repaint per screen frame, however many pen samples arrive. */
+  const schedulePaint = useCallback(() => {
+    if (paintFrame.current) return;
+    paintFrame.current = requestAnimationFrame(() => {
+      paintFrame.current = 0;
+      paint();
+    });
+  }, [paint]);
+
+  /** Redraws the paper and every finished stroke from scratch (after undo, erase, resize and so on). */
   const redraw = useCallback(() => {
     const c = canvas.current;
-    const ctx = c?.getContext('2d');
-    if (!c || !ctx) return;
+    if (!c) return;
     layout();
+    const b = (base.current ??= document.createElement('canvas'));
+    if (b.width !== c.width || b.height !== c.height) {
+      b.width = c.width;
+      b.height = c.height;
+    }
+    const bctx = b.getContext('2d');
+    if (!bctx) return;
     const scale = c.width / INK_WIDTH;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    drawBackground(ctx, doc.current.bg, doc.current.h);
-    for (const s of doc.current.s) drawStroke(ctx, s);
-    if (live.current) drawStroke(ctx, live.current);
-  }, [layout]);
+    bctx.setTransform(scale, 0, 0, scale, 0, 0);
+    drawBackground(bctx, doc.current.bg, doc.current.h);
+    for (const s of doc.current.s) drawStroke(bctx, s);
+    paint();
+  }, [layout, paint]);
+
+  /** Adds one finished stroke to the stored picture without redrawing everything. */
+  const commitStroke = useCallback(
+    (s: Stroke) => {
+      const c = canvas.current;
+      const bctx = base.current?.getContext('2d');
+      if (!c || !bctx) return redraw();
+      bctx.setTransform(c.width / INK_WIDTH, 0, 0, c.width / INK_WIDTH, 0, 0);
+      drawStroke(bctx, s);
+      paint();
+    },
+    [paint, redraw],
+  );
 
   // ---- saving ---------------------------------------------------------------
   const flush = useCallback(() => {
@@ -225,7 +330,11 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     if (!w) return;
     const ro = new ResizeObserver(() => redraw());
     ro.observe(w);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(paintFrame.current);
+      paintFrame.current = 0;
+    };
   }, [redraw]);
 
   // ---- pointer handling (native listeners so touch-action and preventDefault behave on Safari) ----
@@ -241,10 +350,12 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     let lastY = 0;
     const samples: Array<{ t: number; y: number }> = [];
     let raf = 0;
+    let smoother = new PointSmoother('light');
+    let lastRaw = { x: 0, y: 0, pressure: 5, t: 0 };
 
     const toDoc = (e: PointerEvent) => {
       const r = c.getBoundingClientRect();
-      return { x: Math.round(((e.clientX - r.left) / r.width) * INK_WIDTH), y: Math.round(((e.clientY - r.top) / r.height) * doc.current.h), r };
+      return { x: ((e.clientX - r.left) / r.width) * INK_WIDTH, y: ((e.clientY - r.top) / r.height) * doc.current.h };
     };
 
     const snapshot = () => {
@@ -260,14 +371,24 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       }
     };
 
-    const addPoint = (e: PointerEvent) => {
+    /** Adds a smoothed point to the stroke being drawn. */
+    const pushPoint = (x: number, y: number, pressure: number, t: number) => {
       const s = live.current;
       if (!s) return;
-      const { x, y } = toDoc(e);
+      const f = smoother.filter(x, y, pressure, t);
+      const px = round1(f.x);
+      const py = round1(f.y);
       const n = s.p.length;
-      if (n >= 3 && s.p[n - 3] === x && s.p[n - 2] === y) return;
-      s.p.push(x, y, pressureLevel(e));
-      ensureRoom(y);
+      if (n >= 3 && Math.abs(s.p[n - 3] - px) < 0.4 && Math.abs(s.p[n - 2] - py) < 0.4) return;
+      s.p.push(px, py, round1(f.pressure));
+      ensureRoom(py);
+    };
+
+    const addPoint = (e: PointerEvent) => {
+      const { x, y } = toDoc(e);
+      const pressure = rawPressure(e);
+      lastRaw = { x, y, pressure, t: e.timeStamp };
+      pushPoint(x, y, pressure, e.timeStamp);
     };
 
     const eraseTo = (e: PointerEvent) => {
@@ -308,9 +429,10 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       if (erasing) {
         eraseTo(e);
       } else {
+        smoother = new PointSmoother(o.smoothing);
         live.current = { c: o.color, w: SIZES[o.size], p: [] };
         addPoint(e);
-        redraw();
+        paint();
       }
     };
 
@@ -331,7 +453,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       }
       const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
       for (const ev of events.length ? events : [e]) addPoint(ev);
-      redraw();
+      schedulePaint();
     };
 
     const up = (e: PointerEvent) => {
@@ -362,12 +484,24 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       }
       const s = live.current;
       live.current = null;
+      if (paintFrame.current) {
+        cancelAnimationFrame(paintFrame.current);
+        paintFrame.current = 0;
+      }
       if (s && s.p.length >= 3) {
-        s.p = simplify(s.p);
+        // Let the smoothing catch up with where the Pencil actually stopped, so the line ends under the tip.
+        live.current = s;
+        for (let k = 1; k <= 5; k++) pushPoint(lastRaw.x, lastRaw.y, lastRaw.pressure, lastRaw.t + k * 8);
+        live.current = null;
+        s.p = simplify(s.p, 1.2);
         snapshot();
+        const before = doc.current.h;
         doc.current = { ...doc.current, s: [...doc.current.s, s], h: Math.max(doc.current.h, neededHeight({ ...doc.current, s: [s] }, 160)) };
-        redraw();
+        if (doc.current.h !== before) redraw();
+        else commitStroke(s);
         changed();
+      } else {
+        paint();
       }
     };
 
@@ -389,7 +523,24 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       c.removeEventListener('touchstart', block);
       c.removeEventListener('gesturestart', block);
     };
-  }, [changed, redraw]);
+  }, [changed, redraw, paint, schedulePaint, commitStroke]);
+
+  // ---- menu: close on outside tap or Escape ----------------------------------------
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   // ---- actions ----------------------------------------------------------------
   const doUndo = () => {
@@ -414,6 +565,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     redo.current = [];
     doc.current = { ...emptyDoc(), bg: doc.current.bg };
     setConfirmClear(false);
+    setMenuOpen(false);
     redraw();
     changed();
   };
@@ -422,8 +574,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     redraw();
     changed();
   };
-  const cycleBg = () => {
-    const next: InkBackground = bg === 'lined' ? 'grid' : bg === 'grid' ? 'plain' : 'lined';
+  const pickBg = (next: InkBackground) => {
     setBg(next);
     doc.current = { ...doc.current, bg: next };
     redraw();
@@ -438,25 +589,54 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       /* ignore */
     }
   };
+  const pickSmoothing = (level: SmoothLevel) => {
+    setSmoothing(level);
+    try {
+      localStorage.setItem(SMOOTH_KEY, level);
+    } catch {
+      /* ignore */
+    }
+  };
 
-  const tb = 'btn !min-h-11 !px-3';
+  const status = !inkKey
+    ? { text: 'Scratch page, not saved', tone: 'idle' }
+    : inkIsTemporary()
+      ? { text: 'Not saved in this browser mode', tone: 'warn' }
+      : saved === 'saving'
+        ? { text: 'Saving…', tone: 'busy' }
+        : saved === 'saved'
+          ? { text: 'Saved', tone: 'ok' }
+          : { text: 'Saves automatically', tone: 'idle' };
+
   return (
-    <div className="work-pad no-print" role="group" aria-label={`Working out area: ${label}`}>
-      <div className="work-toolbar" role="toolbar" aria-label="Drawing tools">
-        <button type="button" className={`${tb} ${tool === 'pen' ? 'btn-primary' : ''}`} aria-pressed={tool === 'pen'} onClick={() => setTool('pen')}>
-          ✏️ Pen
-        </button>
-        <button type="button" className={`${tb} ${tool === 'erase' ? 'btn-primary' : ''}`} aria-pressed={tool === 'erase'} onClick={() => setTool('erase')}>
-          ⌫ Eraser
-        </button>
-        <span className="work-sep" aria-hidden="true" />
-        <span className="flex items-center gap-1" role="group" aria-label="Pen colour">
+    <section className="work-pad no-print" aria-label={`Working out area: ${label}`}>
+      <header className="work-header">
+        <span className="eyebrow">Your working</span>
+        <span className={`work-status tone-${status.tone}`} role="status" aria-live="polite">
+          {status.tone === 'ok' ? <CheckIcon size={13} /> : <span className="dot" aria-hidden="true" />}
+          {status.text}
+        </span>
+      </header>
+
+      <div className="work-dock" role="toolbar" aria-label="Drawing tools">
+        <div className="dock-group seg" role="group" aria-label="Tool">
+          <button type="button" className="dock-btn with-label" aria-pressed={tool === 'pen'} onClick={() => setTool('pen')} title="Pen">
+            <PencilIcon />
+            <span>Pen</span>
+          </button>
+          <button type="button" className="dock-btn with-label" aria-pressed={tool === 'erase'} onClick={() => setTool('erase')} title="Eraser: removes whole strokes you touch">
+            <EraserIcon />
+            <span>Eraser</span>
+          </button>
+        </div>
+
+        <div className="dock-group" role="group" aria-label="Pen colour">
           {(Object.keys(INK_COLORS) as InkColor[]).map((k) => (
             <button
               key={k}
               type="button"
-              className="work-swatch"
-              style={{ background: INK_COLORS[k].hex }}
+              className="dock-swatch"
+              style={{ ['--ink' as string]: INK_COLORS[k].hex }}
               aria-label={INK_COLORS[k].name}
               aria-pressed={color === k && tool === 'pen'}
               onClick={() => {
@@ -465,64 +645,105 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
               }}
             />
           ))}
-        </span>
-        <span className="flex items-center gap-1" role="group" aria-label="Pen thickness">
+        </div>
+
+        <div className="dock-group seg" role="group" aria-label="Pen thickness">
           {(['s', 'm', 'l'] as Size[]).map((k) => (
-            <button key={k} type="button" className="work-size" aria-label={`Thickness ${k === 's' ? 'thin' : k === 'm' ? 'medium' : 'thick'}`} aria-pressed={size === k} onClick={() => setSize(k)}>
-              <span style={{ width: SIZES[k] * 2 + 2, height: SIZES[k] * 2 + 2 }} />
+            <button key={k} type="button" className="dock-btn dock-size" aria-label={`Thickness ${k === 's' ? 'thin' : k === 'm' ? 'medium' : 'thick'}`} aria-pressed={size === k} onClick={() => setSize(k)}>
+              <span style={{ width: SIZES[k] * 1.6 + 3, height: SIZES[k] * 1.6 + 3 }} />
             </button>
           ))}
-        </span>
-        <span className="work-sep" aria-hidden="true" />
-        <button type="button" className={tb} onClick={doUndo} disabled={counts.undo === 0} aria-label="Undo">
-          ↶
-        </button>
-        <button type="button" className={tb} onClick={doRedo} disabled={counts.redo === 0} aria-label="Redo">
-          ↷
-        </button>
-        <button type="button" className={tb} onClick={cycleBg} aria-label={`Paper: ${bg}. Press to change`}>
-          {bg === 'lined' ? '☰ Lined' : bg === 'grid' ? '▦ Grid' : '▢ Plain'}
-        </button>
+        </div>
+
+        <div className="dock-spacer" />
+
+        <div className="dock-group" role="group" aria-label="History">
+          <button type="button" className="dock-btn" onClick={doUndo} disabled={counts.undo === 0} aria-label="Undo" title="Undo">
+            <UndoIcon />
+          </button>
+          <button type="button" className="dock-btn" onClick={doRedo} disabled={counts.redo === 0} aria-label="Redo" title="Redo">
+            <RedoIcon />
+          </button>
+        </div>
+
+        <div className="dock-more" ref={menuRef}>
+          <button type="button" className="dock-btn" aria-expanded={menuOpen} aria-controls={menuId} aria-label="Pad options: paper, smoothing, finger drawing" title="Options" onClick={() => setMenuOpen((v) => !v)}>
+            <MoreIcon />
+          </button>
+          {menuOpen && (
+            <div id={menuId} className="work-menu" role="group" aria-label="Pad options">
+              <div className="menu-row">
+                <span className="menu-label">Paper</span>
+                <div className="seg wide" role="group" aria-label="Paper">
+                  {PAPERS.map((p) => (
+                    <button key={p.id} type="button" className="dock-btn stack" aria-pressed={bg === p.id} onClick={() => pickBg(p.id)}>
+                      <PaperIcon kind={p.id} size={20} />
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="menu-row">
+                <span className="menu-label">
+                  Smoothing <small>tidies shaky lines</small>
+                </span>
+                <div className="seg wide" role="group" aria-label="Smoothing">
+                  {SMOOTH_LEVELS.map((l) => (
+                    <button key={l} type="button" className="dock-btn" aria-pressed={smoothing === l} onClick={() => pickSmoothing(l)}>
+                      {SMOOTH_LABEL[l]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="menu-row">
+                <span className="menu-label">
+                  Finger draws too <small>{finger ? 'Pencil and finger both draw' : 'Finger scrolls the page'}</small>
+                </span>
+                <button type="button" role="switch" aria-checked={finger} className="switch" onClick={toggleFinger} aria-label="Let my finger draw too">
+                  <span />
+                </button>
+              </div>
+              <div className="menu-actions">
+                <button type="button" className="menu-btn" onClick={addSpace} disabled={atMax}>
+                  <PlusIcon size={16} /> More space
+                </button>
+                {confirmClear ? (
+                  <span className="flex items-center gap-1">
+                    <button type="button" className="menu-btn danger" onClick={doClear}>
+                      Yes, clear
+                    </button>
+                    <button type="button" className="menu-btn" onClick={() => setConfirmClear(false)}>
+                      No
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="menu-btn danger" onClick={() => setConfirmClear(true)} disabled={counts.strokes === 0}>
+                    <TrashIcon size={16} /> Clear page
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div ref={wrap} className="work-wrap">
         <canvas ref={canvas} className="work-canvas" role="img" aria-label={`Drawing area for working out: ${label}. Draw with Apple Pencil or a mouse.`} />
         {!loaded && <div className="work-loading">Loading your working…</div>}
-        {loaded && counts.strokes === 0 && <div className="work-hint">Write your working here with Apple Pencil</div>}
+        {loaded && counts.strokes === 0 && (
+          <div className="work-hint">
+            <PencilIcon size={26} />
+            <span>Write your working here</span>
+            <small>Apple Pencil draws · your finger scrolls</small>
+          </div>
+        )}
       </div>
 
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="muted">
-          {finger ? 'Pencil and finger both draw.' : 'Pencil draws; your finger scrolls the page.'}{' '}
-          <button type="button" className="underline" onClick={toggleFinger}>
-            {finger ? 'Finger should scroll' : 'Let my finger draw too'}
-          </button>
-        </span>
-        <span className="flex items-center gap-3">
-          {confirmClear ? (
-            <span className="flex items-center gap-1">
-              <button type="button" className="btn btn-sm btn-danger" onClick={doClear}>
-                Yes, clear
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setConfirmClear(false)}>
-                No
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="btn btn-sm" onClick={() => setConfirmClear(true)} disabled={counts.strokes === 0}>
-              🗑 Clear
-            </button>
-          )}
-          <button type="button" className="underline" onClick={addSpace} disabled={doc.current.h >= INK_MAX_HEIGHT}>
-            + More space
-          </button>
-          {inkKey && (
-            <span className="muted" role="status" aria-live="polite">
-              {inkIsTemporary() ? 'Not saved in this browser mode' : saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'Saved ✓' : ''}
-            </span>
-          )}
-        </span>
+      <div className="work-foot">
+        <button type="button" className="foot-link" onClick={addSpace} disabled={atMax}>
+          <PlusIcon size={15} /> Add more space
+        </button>
       </div>
-    </div>
+    </section>
   );
 }

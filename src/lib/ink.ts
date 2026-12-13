@@ -8,7 +8,7 @@ export const INK_MIN_HEIGHT = 600;
 export const INK_MAX_HEIGHT = 12000;
 
 export type InkColor = 'k' | 'b' | 'r' | 'g';
-export type InkBackground = 'plain' | 'lined' | 'grid';
+export type InkBackground = 'plain' | 'lined' | 'grid' | 'dots';
 
 export const INK_COLORS: Record<InkColor, { hex: string; name: string }> = {
   k: { hex: '#111827', name: 'Black' },
@@ -22,7 +22,7 @@ export interface Stroke {
   c: InkColor;
   /** pen width in logical units */
   w: number;
-  /** flat list of x, y, pressure(0-9) triples, all integers */
+  /** flat list of x, y, pressure(0-9) triples (older drawings hold whole numbers, newer ones one decimal) */
   p: number[];
 }
 

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useInkKeys } from '../lib/ink';
 import { WorkPad } from './WorkPad';
+import { ChevronIcon, PencilIcon } from './icons';
 
 // Which pads are open lasts for the session only.
 const openPads = new Map<string, boolean>();
@@ -17,10 +18,12 @@ export function PadToggle({ id, inkKey, label, openLabel = 'Working area' }: { i
   };
   return (
     <div className="no-print mt-3">
-      <button type="button" className={`btn !min-h-11 ${open ? 'btn-primary' : ''}`} aria-expanded={open} aria-controls={panel} onClick={toggle}>
-        ✏️ {open ? 'Close' : hasInk ? `My working (${openLabel.toLowerCase()})` : openLabel}
+      <button type="button" className={`work-open ${open ? 'is-open' : ''} ${hasInk ? 'has-ink' : ''}`} aria-expanded={open} aria-controls={panel} onClick={toggle}>
+        <PencilIcon size={16} />
+        <span>{open ? 'Close' : hasInk ? `My working (${openLabel.toLowerCase()})` : openLabel}</span>
+        <ChevronIcon size={15} className="chev" />
       </button>
-      <div id={panel}>{open && <WorkPad inkKey={inkKey} label={label} />}</div>
+      <div id={panel}>{open && <div className="exercise-panel-inner standalone"><WorkPad inkKey={inkKey} label={label} /></div>}</div>
     </div>
   );
 }
