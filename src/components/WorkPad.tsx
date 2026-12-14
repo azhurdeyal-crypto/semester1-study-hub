@@ -16,11 +16,13 @@ import {
   simplify,
 } from '../lib/ink';
 import { PointSmoother, SMOOTH_LEVELS, type SmoothLevel, smoothWidths } from '../lib/smooth';
-import { CheckIcon, EraserIcon, MoreIcon, PaperIcon, PencilIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon } from './icons';
+import { toggleCalc, useCalcOpen } from '../lib/calcstate';
+import { CalculatorIcon, CheckIcon, EraserIcon, MoreIcon, PaperIcon, PencilIcon, PlusIcon, RedoIcon, TrashIcon, UndoIcon } from './icons';
 
 const PAPER = '#fffdf7';
 const FINGER_KEY = 's1hub.pad.fingerDraws';
 const SMOOTH_KEY = 's1hub.pad.smoothing';
+const NATIVE_KEY = 's1hub.pad.nativeScroll';
 const SIZES = { s: 3, m: 5, l: 9 } as const;
 type Size = keyof typeof SIZES;
 const PAPERS: Array<{ id: InkBackground; label: string }> = [
@@ -167,6 +169,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
   const paintFrame = useRef(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const calcOpen = useCalcOpen();
 
   const [tool, setTool] = useState<'pen' | 'erase'>('pen');
   const [color, setColor] = useState<InkColor>('k');
@@ -174,6 +177,8 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
   const [bg, setBg] = useState<InkBackground>('lined');
   const [finger, setFinger] = useState<boolean>(() => readSetting(FINGER_KEY, ['0', '1'], '0') === '1');
   const [smoothing, setSmoothing] = useState<SmoothLevel>(() => readSetting(SMOOTH_KEY, SMOOTH_LEVELS, 'light'));
+  // Optional: let the browser scroll the page itself when a finger drags on the pad (Pencil still draws).
+  const [nativeScroll, setNativeScroll] = useState<boolean>(() => readSetting(NATIVE_KEY, ['0', '1'], '0') === '1');
   const [counts, setCounts] = useState({ undo: 0, redo: 0, strokes: 0 });
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [confirmClear, setConfirmClear] = useState(false);
@@ -182,8 +187,8 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
   const [atMax, setAtMax] = useState(false);
 
   // Latest tool settings, read by the native event handlers without re-binding them.
-  const opts = useRef({ tool, color, size, finger, smoothing });
-  opts.current = { tool, color, size, finger, smoothing };
+  const opts = useRef({ tool, color, size, finger, smoothing, nativeScroll });
+  opts.current = { tool, color, size, finger, smoothing, nativeScroll };
 
   const sync = useCallback(() => {
     setCounts({ undo: undo.current.length, redo: redo.current.length, strokes: doc.current.s.length });
@@ -350,6 +355,21 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     let lastY = 0;
     const samples: Array<{ t: number; y: number }> = [];
     let raf = 0;
+    // Finger scrolling is applied once per screen frame, which Safari handles far more smoothly
+    // than a scroll on every touch sample.
+    let pendingScroll = 0;
+    let scrollFrame = 0;
+    const scrollNow = () => {
+      scrollFrame = 0;
+      if (pendingScroll === 0) return;
+      const dy = pendingScroll;
+      pendingScroll = 0;
+      window.scrollBy({ top: dy, left: 0, behavior: 'instant' });
+    };
+    const queueScroll = (dy: number) => {
+      pendingScroll += dy;
+      if (!scrollFrame) scrollFrame = requestAnimationFrame(scrollNow);
+    };
     let smoother = new PointSmoother('light');
     let lastRaw = { x: 0, y: 0, pressure: 5, t: 0 };
 
@@ -407,6 +427,8 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     const down = (e: PointerEvent) => {
       const o = opts.current;
       if (e.pointerType === 'touch' && !o.finger) {
+        // Browser-scrolling mode: leave the finger alone and the page scrolls by itself.
+        if (o.nativeScroll) return;
         // Finger: scroll the page by hand (the pad itself blocks native scrolling so the pencil can draw).
         if (penDown) return;
         scrollId = e.pointerId;
@@ -438,7 +460,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
 
     const move = (e: PointerEvent) => {
       if (scrollId === e.pointerId) {
-        window.scrollBy(0, lastY - e.clientY);
+        queueScroll(lastY - e.clientY);
         lastY = e.clientY;
         samples.push({ t: e.timeStamp, y: e.clientY });
         if (samples.length > 6) samples.shift();
@@ -459,15 +481,19 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     const up = (e: PointerEvent) => {
       if (scrollId === e.pointerId) {
         scrollId = null;
+        scrollNow();
         // Keep gliding after the finger lifts, like normal scrolling.
         const first = samples[0];
         const last = samples[samples.length - 1];
         if (first && last && last.t - first.t > 0) {
           let v = (first.y - last.y) / (last.t - first.t); // px per ms, positive = scroll down
-          const step = () => {
+          let prevT = performance.now();
+          const step = (now: number) => {
             if (Math.abs(v) < 0.03) return;
-            window.scrollBy(0, v * 16);
-            v *= 0.95;
+            const dt = Math.min(now - prevT, 40); // stay smooth on 60 Hz and 120 Hz screens alike
+            prevT = now;
+            window.scrollBy({ top: v * dt, left: 0, behavior: 'instant' });
+            v *= Math.pow(0.95, dt / 16);
             raf = requestAnimationFrame(step);
           };
           if (Math.abs(v) > 0.2) raf = requestAnimationFrame(step);
@@ -506,21 +532,29 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     };
 
     const block = (e: Event) => e.preventDefault();
+    // In browser-scrolling mode only the Pencil is stopped from scrolling the page; a finger is left alone.
+    const touchStart = (e: TouchEvent) => {
+      const o = opts.current;
+      if (!o.nativeScroll || o.finger) return e.preventDefault();
+      const stylus = Array.from(e.changedTouches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus');
+      if (stylus) e.preventDefault();
+    };
     c.addEventListener('pointerdown', down);
     c.addEventListener('pointermove', move);
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
     c.addEventListener('contextmenu', block);
-    c.addEventListener('touchstart', block, { passive: false });
+    c.addEventListener('touchstart', touchStart, { passive: false });
     c.addEventListener('gesturestart', block);
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(scrollFrame);
       c.removeEventListener('pointerdown', down);
       c.removeEventListener('pointermove', move);
       c.removeEventListener('pointerup', up);
       c.removeEventListener('pointercancel', up);
       c.removeEventListener('contextmenu', block);
-      c.removeEventListener('touchstart', block);
+      c.removeEventListener('touchstart', touchStart);
       c.removeEventListener('gesturestart', block);
     };
   }, [changed, redraw, paint, schedulePaint, commitStroke]);
@@ -585,6 +619,15 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
     setFinger(next);
     try {
       localStorage.setItem(FINGER_KEY, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
+  const toggleNative = () => {
+    const next = !nativeScroll;
+    setNativeScroll(next);
+    try {
+      localStorage.setItem(NATIVE_KEY, next ? '1' : '0');
     } catch {
       /* ignore */
     }
@@ -657,12 +700,15 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
 
         <div className="dock-spacer" />
 
-        <div className="dock-group" role="group" aria-label="History">
+        <div className="dock-group" role="group" aria-label="Undo, redo and calculator">
           <button type="button" className="dock-btn" onClick={doUndo} disabled={counts.undo === 0} aria-label="Undo" title="Undo">
             <UndoIcon />
           </button>
           <button type="button" className="dock-btn" onClick={doRedo} disabled={counts.redo === 0} aria-label="Redo" title="Redo">
             <RedoIcon />
+          </button>
+          <button type="button" className="dock-btn dock-calc" onClick={toggleCalc} aria-pressed={calcOpen} aria-label="Calculator" title="Calculator">
+            <CalculatorIcon />
           </button>
         </div>
 
@@ -703,6 +749,14 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
                   <span />
                 </button>
               </div>
+              <div className="menu-row">
+                <span className="menu-label">
+                  Browser scrolling <small>Try this if scrolling with your finger looks glitchy. If the Pencil stops drawing, switch it off.</small>
+                </span>
+                <button type="button" role="switch" aria-checked={nativeScroll} className="switch" onClick={toggleNative} aria-label="Let the browser scroll the page when I drag with my finger">
+                  <span />
+                </button>
+              </div>
               <div className="menu-actions">
                 <button type="button" className="menu-btn" onClick={addSpace} disabled={atMax}>
                   <PlusIcon size={16} /> More space
@@ -728,7 +782,7 @@ export function WorkPad({ inkKey, label, onInk }: Props) {
       </div>
 
       <div ref={wrap} className="work-wrap">
-        <canvas ref={canvas} className="work-canvas" role="img" aria-label={`Drawing area for working out: ${label}. Draw with Apple Pencil or a mouse.`} />
+        <canvas ref={canvas} className="work-canvas" data-scroll={nativeScroll && !finger ? 'native' : 'manual'} role="img" aria-label={`Drawing area for working out: ${label}. Draw with Apple Pencil or a mouse.`} />
         {!loaded && <div className="work-loading">Loading your working…</div>}
         {loaded && counts.strokes === 0 && (
           <div className="work-hint">

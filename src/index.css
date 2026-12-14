@@ -498,6 +498,10 @@ body {
     content-visibility: visible;
   }
 }
+/* A section with a writing pad open is always fully rendered, so Safari never swaps the drawing in and out while scrolling. */
+.lazy-section:has(.work-pad) {
+  content-visibility: visible;
+}
 
 /* Section highlight when arriving from search */
 .section-flash {
@@ -901,9 +905,8 @@ mark.hit {
   padding: 0.4rem;
   border: 1px solid var(--border);
   border-radius: 1.1rem;
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
+  /* Solid background: blurring what is behind it makes Safari flicker while the page scrolls over the drawing. */
+  background: var(--surface);
   box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.35);
 }
 .dock-group {
@@ -972,7 +975,11 @@ mark.hit {
 .dock-swatch::before {
   content: '';
   position: absolute;
-  inset: 0.5rem;
+  top: 50%;
+  left: 50%;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: -0.75rem 0 0 -0.75rem;
   border-radius: 999px;
   background: var(--ink);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 0 0 1px var(--border-strong);
@@ -1095,7 +1102,8 @@ mark.hit {
 
 .work-wrap {
   position: relative;
-  overflow: hidden;
+  /* No overflow:hidden here: clipping a drawing canvas to rounded corners makes Safari glitch while scrolling.
+     The canvas rounds its own corners instead. */
   border-radius: 1.1rem;
   background: #fffdf7;
   line-height: 0;
@@ -1106,6 +1114,7 @@ mark.hit {
 }
 .work-canvas {
   display: block;
+  border-radius: 1.1rem;
   /* Lets Apple Pencil draw without the page scrolling; a finger scrolls the page by script. */
   touch-action: none;
   -webkit-user-select: none;
@@ -1113,6 +1122,10 @@ mark.hit {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   cursor: crosshair;
+}
+.work-canvas[data-scroll='native'] {
+  /* The browser scrolls the page for a finger; the Pencil is kept from scrolling by script. */
+  touch-action: pan-y;
 }
 .work-hint,
 .work-loading {
@@ -1172,7 +1185,21 @@ mark.hit {
     padding: 0 0.55rem;
   }
   .work-dock {
-    gap: 0.35rem;
+    gap: 0.3rem;
+  }
+  /* Slightly tighter buttons so everything (including the calculator) fits on one row on an iPad in portrait. */
+  .work-dock .dock-swatch {
+    width: 2.45rem;
+    min-width: 2.45rem;
+  }
+  .work-dock .dock-btn {
+    min-width: 2.7rem;
+  }
+  .work-dock .dock-btn.with-label {
+    min-width: 2.7rem;
+  }
+  .work-dock .seg {
+    padding: 0.15rem;
   }
 }
 @container (max-width: 560px) {
@@ -1224,6 +1251,260 @@ mark.hit {
   }
 }
 
+/* ---------- Pop-up calculator ---------- */
+.calc {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+  z-index: 60;
+  width: min(21.5rem, calc(100vw - 1rem));
+  border: 1px solid var(--border-strong);
+  border-radius: 1.3rem;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 28px 64px -16px rgba(15, 23, 42, 0.6), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  animation: panel-in 0.18s ease-out;
+  outline: none;
+}
+@media (min-width: 1024px) {
+  .calc {
+    bottom: 1.5rem;
+  }
+}
+.calc-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.6rem 0.5rem 0.9rem;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.calc-head:active {
+  cursor: grabbing;
+}
+.calc-grip {
+  width: 0.8rem;
+  height: 1.1rem;
+  flex: none;
+  background-image: radial-gradient(currentColor 1.2px, transparent 1.5px);
+  background-size: 0.4rem 0.37rem;
+  color: var(--muted);
+  opacity: 0.7;
+}
+.calc-title {
+  flex: 1;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.calc-angle {
+  display: inline-flex;
+  padding: 0.15rem;
+  border-radius: 0.7rem;
+  background: var(--surface-2);
+}
+.calc-angle-btn {
+  min-height: 2.1rem;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.calc-angle-btn[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--focus);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2), 0 0 0 1px var(--border-strong);
+}
+.calc-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.calc-close:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.calc-screen {
+  margin: 0 0.75rem;
+  padding: 0.55rem 0.85rem 0.7rem;
+  min-height: 6.6rem;
+  border-radius: 1rem;
+  background: var(--surface-2);
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.calc-history {
+  list-style: none;
+  margin: 0 0 0.3rem;
+  padding: 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.calc-history button {
+  max-width: 100%;
+  padding: 0.1rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calc-history button:hover b {
+  color: var(--focus);
+}
+.calc-expr {
+  min-height: 1.5rem;
+  max-height: 3.4rem;
+  overflow-y: auto;
+  font-size: 1.05rem;
+  line-height: 1.4;
+  color: var(--muted);
+  word-break: break-all;
+}
+.calc-out {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.calc-out.is-final {
+  color: var(--fg);
+}
+.calc-out.is-error {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+.dark .calc-out.is-error {
+  color: #fca5a5;
+}
+.calc-keys {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.75rem;
+}
+.calc-key {
+  min-height: 3rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+.calc-key:hover {
+  background: var(--surface-2);
+}
+.calc-key:active {
+  transform: scale(0.95);
+}
+.calc-key.fn {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.calc-key.fn:hover {
+  background: color-mix(in srgb, var(--fg) 9%, var(--surface-2));
+}
+.calc-key.op {
+  background: color-mix(in srgb, var(--focus) 12%, var(--surface));
+  color: var(--focus);
+  font-size: 1.25rem;
+}
+.calc-key.clear {
+  color: #b91c1c;
+  background: color-mix(in srgb, #dc2626 8%, var(--surface));
+}
+.dark .calc-key.clear {
+  color: #fca5a5;
+}
+.calc-key.eq {
+  grid-row: span 2;
+  min-height: 0;
+  border-color: #4338ca;
+  background: #4338ca;
+  color: #fff;
+  font-size: 1.5rem;
+}
+.calc-key.eq:hover {
+  background: #3730a3;
+}
+.calc-key.on {
+  background: var(--focus);
+  border-color: var(--focus);
+  color: var(--bg);
+}
+.dock-calc[aria-pressed='true'] {
+  color: var(--focus);
+}
+@media (max-height: 700px) {
+  .calc-key {
+    min-height: 2.5rem;
+  }
+  .calc-screen {
+    min-height: 5.2rem;
+  }
+  .calc-out {
+    font-size: 1.6rem;
+  }
+}
+@media (max-width: 559px) {
+  /* Phones: a bottom sheet instead of a floating window. */
+  .calc {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: auto;
+    border-radius: 1.3rem 1.3rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .calc-head {
+    cursor: default;
+  }
+  .calc-grip {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .calc-key {
+    min-height: 3.1rem;
+  }
+}
+@media (pointer: coarse) and (max-height: 700px) {
+  .calc-key {
+    min-height: 2.6rem;
+  }
+}
+
 /* ---------- Touch devices (iPad, phones) ---------- */
 @media (pointer: coarse) {
   .dock-btn,
@@ -1237,7 +1518,9 @@ mark.hit {
     min-width: 2.75rem;
   }
   .dock-swatch::before {
-    inset: 0.7rem 0.62rem;
+    width: 1.55rem;
+    height: 1.55rem;
+    margin: -0.775rem 0 0 -0.775rem;
   }
   .work-open,
   .mark-btn,

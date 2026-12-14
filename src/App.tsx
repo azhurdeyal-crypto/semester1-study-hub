@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-ro
 import { modules } from './lib/content';
 import { accentOf } from './lib/accent';
 import { mistakeCount, lessonStatus } from './lib/progress';
+import { useCalcOpen } from './lib/calcstate';
 import { useStore } from './lib/store';
 import { formatClock, pauseTimer, useTimer } from './lib/timer';
 import { MODULE_META } from './lib/types';
@@ -265,6 +266,23 @@ function NotFound() {
   );
 }
 
+const Calculator = lazy(() => import('./components/Calculator'));
+
+/** The pop-up calculator. It is only downloaded the first time someone opens it, and it keeps its sum while hidden. */
+function CalculatorHost() {
+  const open = useCalcOpen();
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => {
+    if (open) setWanted(true);
+  }, [open]);
+  if (!wanted) return null;
+  return (
+    <Suspense fallback={null}>
+      <Calculator />
+    </Suspense>
+  );
+}
+
 export function App() {
   useTheme();
   useShortcuts();
@@ -305,6 +323,7 @@ export function App() {
         </Suspense>
       </main>
       <BottomNav />
+      <CalculatorHost />
     </div>
   );
 }

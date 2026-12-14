@@ -108,6 +108,21 @@ export const PlusIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const CalculatorIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="3" width="14" height="18" rx="2.5" />
+    <rect x="8" y="6" width="8" height="3.2" rx="0.8" />
+    <g fill="currentColor" stroke="none">
+      <circle cx="8.8" cy="12.8" r="1" />
+      <circle cx="12" cy="12.8" r="1" />
+      <circle cx="15.2" cy="12.8" r="1" />
+      <circle cx="8.8" cy="16.6" r="1" />
+      <circle cx="12" cy="16.6" r="1" />
+      <circle cx="15.2" cy="16.6" r="1" />
+    </g>
+  </Svg>
+);
+
 export const PaperIcon = ({ kind, ...p }: IconProps & { kind: 'lined' | 'grid' | 'dots' | 'plain' }) => (
   <Svg {...p}>
     <rect x="4" y="3.5" width="16" height="17" rx="2.5" />
